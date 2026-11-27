@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Einkauf</title>
+<meta name="description" content="Gemeinsame Einkaufsliste, die sich zwischen zwei iPhones synchronisiert.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Einkauf">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+/* Layout: ein Zettel. Oben "Was fehlt?", darunter die Liste nach Gängen im Supermarkt sortiert, unten der Wagen. */
+:root{
+  --bg:#f4f1ea; --surface:#ffffff; --ink:#1c2320; --muted:#68716b; --line:#e3ded3;
+  --accent:#2f7a4c; --accent-ink:#ffffff; --soft:#e6efe8; --warn:#a86a12; --danger:#b23a2b;
+  --done:#959c97; --flash:#fff3c4; --shadow:0 1px 2px rgba(30,40,35,.06);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#121614; --surface:#1b211e; --ink:#e6ebe7; --muted:#97a29a; --line:#2c3430;
+  --accent:#5cc184; --accent-ink:#0b2415; --soft:#213128; --warn:#e3ab4f; --danger:#f08a7a;
+  --done:#6c7570; --flash:#4a4220; --shadow:none; color-scheme:dark}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.35;
+  -webkit-tap-highlight-color:transparent;
+  padding:max(10px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(96px,calc(env(safe-area-inset-bottom,0px) + 80px)) max(16px,env(safe-area-inset-left,0px))}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit}
+.wrap{max-width:600px;margin:0 auto}
+
+/* Kopf */
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:6px 0 10px}
+h1{font-size:34px;line-height:1.1;letter-spacing:-.02em;margin:0;font-weight:700}
+.status{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--muted);margin-top:4px;min-height:20px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--accent)} .dot.warn{background:var(--warn)} .dot.err{background:var(--danger)}
+.icon-btn{width:44px;height:44px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--muted);flex:none;margin:-2px -8px 0 0}
+.icon-btn:active{background:var(--soft)}
+.icon-btn svg{width:24px;height:24px}
+
+/* Eingabe */
+.add{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 -16px;padding:8px 16px 10px}
+.add-row{display:flex;gap:8px}
+.field{width:100%;min-width:0;height:50px;border-radius:13px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font:inherit;font-size:17px;padding:0 14px;outline:none;box-shadow:var(--shadow);-webkit-appearance:none;appearance:none}
+.field:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.field::placeholder{color:var(--muted)}
+.add-btn{flex:none;width:50px;height:50px;border-radius:13px;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer}
+.add-btn:active{filter:brightness(.92)}
+.add-btn svg{width:24px;height:24px}
+.add-meta{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px;color:var(--muted)}
+.chip{position:relative;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:17px;background:var(--surface);
+  border:1px solid var(--line);font-size:15px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.chip select{position:absolute;inset:0;opacity:0;width:100%;height:100%;font-size:16px;cursor:pointer}
+.chip .caret{color:var(--muted);font-size:11px}
+.sugg{margin-top:10px}
+.sugg-label{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;margin:0 0 6px}
+.sugg-list{display:flex;flex-wrap:wrap;gap:8px}
+.sugg-list button{height:36px;padding:0 13px;border-radius:18px;border:1px solid var(--line);background:var(--surface);font-size:15px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sugg-list button:active{background:var(--soft)}
+.sugg-list .plus{color:var(--accent);font-weight:700;margin-right:4px}
+
+/* Liste */
+.group{margin-top:18px}
+.group h2{display:flex;align-items:center;gap:8px;font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600;margin:0 4px 7px}
+.group h2 .n{font-variant-numeric:tabular-nums;font-weight:500}
+.group h2 .spacer{flex:1}
+.group h2 button{border:0;background:none;color:var(--accent);font-size:15px;text-transform:none;letter-spacing:0;font-weight:600;padding:6px 4px;margin:-6px -4px;cursor:pointer}
+ul.card{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.item{display:flex;align-items:center;min-height:54px;padding:6px 0 6px 6px;cursor:pointer;transition:background .25s;-webkit-user-select:none;user-select:none}
+.item + .item{border-top:1px solid var(--line)}
+.item:active{background:var(--soft)}
+.item.flash{background:var(--flash)}
+.check{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer}
+.check i{width:26px;height:26px;border-radius:50%;border:2px solid color-mix(in srgb,var(--muted) 70%,transparent);display:grid;place-items:center;transition:background .18s,border-color .18s}
+.check svg{width:15px;height:15px;opacity:0;transform:scale(.6);transition:opacity .18s,transform .18s;color:var(--accent-ink)}
+.item.done .check i{background:var(--accent);border-color:var(--accent)}
+.item.done .check svg{opacity:1;transform:none}
+.txt{flex:1;min-width:0;padding:2px 4px}
+.name{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.name .n{overflow-wrap:anywhere}
+.qty{font-size:15px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sub{font-size:13px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere}
+.item.done .n{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--done) 80%,transparent);color:var(--done)}
+.item.done .qty,.item.done .sub{color:var(--done)}
+.more{flex:none;width:44px;height:44px;border:0;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;border-radius:50%}
+.more:active{background:var(--soft)}
+.more svg{width:20px;height:20px}
+.empty{text-align:center;color:var(--muted);padding:48px 20px 24px}
+.empty b{display:block;color:var(--ink);font-size:22px;margin-bottom:6px}
+.allin{margin-top:18px;padding:14px 16px;border-radius:14px;background:var(--soft);color:var(--ink);font-size:15px;display:flex;gap:10px;align-items:center}
+.allin svg{width:20px;height:20px;color:var(--accent);flex:none}
+.banner{margin-top:10px;padding:10px 14px;border-radius:12px;border:1px dashed var(--line);color:var(--muted);font-size:14px}
+.banner button{border:0;background:none;color:var(--accent);font-weight:600;padding:0;font-size:14px;cursor:pointer}
+
+/* Dialoge */
+dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px - env(safe-area-inset-top,0px));margin:max(12px,env(safe-area-inset-top,0px)) auto auto;
+  border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--ink);padding:0;overflow:auto}
+dialog::backdrop{background:rgba(10,15,12,.38)}
+.dlg{padding:18px 18px 16px}
+.dlg h3{margin:0 0 14px;font-size:20px}
+.dlg h4{margin:20px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.dlg label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
+.dlg .field{height:46px;box-shadow:none}
+.dlg select.field{padding-right:36px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238a918c' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center/12px 8px}
+.dlg p{margin:6px 0;font-size:15px;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center}
+.row .field{flex:1}
+.actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.actions .grow{flex:1}
+.actions.nowrap{flex-wrap:nowrap;gap:8px}
+.actions.nowrap .btn{padding:0 12px;min-width:0}
+.actions.nowrap .btn.danger{border-color:transparent;background:none;padding:0 4px}
+.btn{height:46px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:16px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:active{filter:brightness(.95)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--danger)}
+.btn.small{height:38px;padding:0 14px;font-size:15px}
+.code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:16px;padding:10px 12px;background:var(--bg);border-radius:10px;border:1px solid var(--line);overflow-wrap:anywhere;flex:1}
+.hist{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.hist li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;font-size:15px}
+.hist li + li{border-top:1px solid var(--line)}
+.hist li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.hist li small{color:var(--muted)}
+.hist button{width:40px;height:40px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer;border-radius:50%}
+.small-print{font-size:13px;color:var(--muted);margin-top:14px;line-height:1.45}
+.err-text{color:var(--danger);font-size:14px;margin-top:8px}
+
+/* Einrichtung */
+.setup{max-width:480px;margin:6vh auto 0}
+.setup .logo{width:64px;height:64px;border-radius:15px;display:block;margin-bottom:16px}
+.setup h1{margin-bottom:8px}
+.setup .lead{color:var(--muted);margin:0 0 22px}
+.setup label{display:block;font-size:14px;color:var(--muted);margin:16px 0 6px}
+.setup .hint{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.45}
+.linkbtn{border:0;background:none;color:var(--accent);font-weight:600;padding:8px 0;font-size:15px;cursor:pointer}
+
+/* Hinweis unten */
+.toast{position:fixed;left:50%;bottom:max(16px,calc(env(safe-area-inset-bottom,0px) + 8px));transform:translateX(-50%);z-index:50;
+  width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:14px;padding:12px 14px 12px 16px;border-radius:14px;
+  background:#1f2723;color:#f2f5f3;font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
+.toast button{border:0;background:none;color:#8fe0ad;font-weight:700;font-size:15px;padding:4px 2px;cursor:pointer}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<div class="wrap">
+
+  <section id="setup" class="setup" hidden>
+    <img class="logo" src="icon-180.png" alt="">
+    <h1>Gemeinsame Einkaufsliste</h1>
+    <p class="lead">Ihr nutzt beide denselben Listen-Code. Was eine Person einträgt oder abhakt, sieht die andere sofort.</p>
+    <form id="setupForm" autocomplete="off">
+      <label for="setupName">Dein Name <span style="opacity:.7">(optional, zeigt der anderen Person, wer was eingetragen hat)</span></label>
+      <input id="setupName" class="field" type="text" maxlength="40" autocapitalize="words" placeholder="z. B. Alex">
+      <label for="setupCode">Listen-Code</label>
+      <input id="setupCode" class="field" type="text" maxlength="80" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="z. B. honig-wolke-igel-482">
+      <button type="button" class="linkbtn" id="suggestCode">Neuen Code erzeugen</button>
+      <div class="hint">Erste Person: Code erzeugen und später in den Einstellungen teilen. Zweite Person: genau diesen Code eingeben. Groß-/Kleinschreibung und Bindestriche sind egal.</div>
+      <div class="err-text" id="setupErr" hidden></div>
+      <div class="actions"><button class="btn primary grow" type="submit">Liste öffnen</button></div>
+    </form>
+  </section>
+
+  <main id="main" hidden>
+    <header class="top">
+      <div>
+        <h1>Einkauf</h1>
+        <div class="status" id="status" role="status"><span class="dot" id="statusDot"></span><span id="statusText">Lädt …</span></div>
+      </div>
+      <button class="icon-btn" id="openSettings" type="button" aria-label="Einstellungen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </header>
+
+    <form id="addForm" class="add" autocomplete="off">
+      <div class="add-row">
+        <input id="addInput" class="field" type="text" placeholder="Was fehlt?" maxlength="120" enterkeyhint="go" autocapitalize="sentences" aria-label="Neuer Eintrag">
+        <button class="add-btn" type="submit" aria-label="Hinzufügen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <div class="add-meta" id="addMeta" hidden>
+        <span class="chip"><span id="addCatLabel"></span><span class="caret">▼</span><select id="addCat" aria-label="Kategorie"></select></span>
+        <span id="qtyHint"></span>
+      </div>
+      <div class="sugg" id="sugg" hidden>
+        <div class="sugg-label" id="suggLabel">Häufig gekauft</div>
+        <div class="sugg-list" id="suggList"></div>
+      </div>
+    </form>
+
+    <div id="banner"></div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<dialog id="editDlg">
+  <form class="dlg" id="editForm" method="dialog" autocomplete="off">
+    <h3>Eintrag bearbeiten</h3>
+    <label for="editName">Was</label>
+    <input id="editName" class="field" type="text" maxlength="120" required autocapitalize="sentences">
+    <div class="row" style="gap:10px;align-items:flex-start">
+      <div style="flex:1;min-width:0">
+        <label for="editQty">Menge</label>
+        <input id="editQty" class="field" type="text" maxlength="30" placeholder="z. B. 2×" style="width:100%">
+      </div>
+      <div style="flex:1.3;min-width:0">
+        <label for="editCat">Kategorie</label>
+        <select id="editCat" class="field" style="width:100%"></select>
+      </div>
+    </div>
+    <label for="editNote">Notiz</label>
+    <input id="editNote" class="field" type="text" maxlength="200" placeholder="z. B. die laktosefreie">
+    <div class="actions nowrap">
+      <button class="btn danger" type="button" id="editDelete">Löschen</button>
+      <span class="grow"></span>
+      <button class="btn" type="button" id="editCancel">Abbrechen</button>
+      <button class="btn primary" type="submit">Sichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settingsDlg">
+  <div class="dlg">
+    <h3>Einstellungen</h3>
+    <label for="setName">Dein Name</label>
+    <input id="setName" class="field" type="text" maxlength="40" autocapitalize="words" placeholder="z. B. Alex">
+
+    <div id="setSync">
+      <h4>Gemeinsame Liste</h4>
+      <div class="row"><div class="code" id="setCode"></div></div>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn small" type="button" id="shareCode">Code teilen</button>
+        <button class="btn small danger" type="button" id="leaveList">Liste verlassen</button>
+      </div>
+      <p class="small-print">Die andere Person installiert die App genauso und gibt diesen Code ein. Wer den Code kennt, kann die Liste sehen und ändern – gebt ihn nur euch beiden.</p>
+    </div>
+    <div id="setLocal">
+      <h4>Synchronisierung</h4>
+      <p>Noch nicht eingerichtet – die Liste liegt nur auf diesem Gerät. Wie der Sync eingerichtet wird, steht in der Datei <b>ANLEITUNG.md</b>.</p>
+    </div>
+
+    <h4>Gemerkte Artikel</h4>
+    <p style="font-size:14px">Daraus kommen die Vorschläge und die Kategorien. Vertipper hier entfernen.</p>
+    <ul class="hist" id="histList"></ul>
+
+    <div class="small-print" id="syncInfo"></div>
+    <div class="actions"><span class="grow"></span><button class="btn primary" type="button" id="settingsClose">Fertig</button></div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" hidden role="status"><span id="toastText"></span><button type="button" id="toastAction"></button></div>
+
+<script type="module">
+// ---------- Kategorien in typischer Laufreihenfolge im Supermarkt ----------
+const CATS = [
+  ["obst", "🥦", "Obst & Gemüse"], ["brot", "🥖", "Brot & Gebäck"], ["kuehl", "🧀", "Kühlregal"],
+  ["fleisch", "🥩", "Fleisch & Fisch"], ["vorrat", "🍝", "Vorrat"], ["suess", "🍫", "Süßes & Snacks"],
+  ["tk", "🧊", "Tiefkühl"], ["getraenke", "🧃", "Getränke"], ["drogerie", "🧴", "Drogerie"],
+  ["haushalt", "🧻", "Haushalt"], ["tier", "🐾", "Tierbedarf"], ["sonst", "🛒", "Sonstiges"],
+].map(([id, icon, label], order) => ({id, icon, label, order}));
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+
+// Stichwörter → Kategorie. Der längste Treffer gewinnt ("Zahnpasta" schlägt "Pasta").
+const KEYWORDS = {
+  obst: "obst gemüse apfel äpfel birne banane bananen orange orangen mandarine clementine zitrone zitronen limette grapefruit traube trauben weintrauben kiwi mango ananas melone wassermelone erdbeere erdbeeren himbeere himbeeren heidelbeeren blaubeeren beeren kirsche kirschen pfirsich nektarine pflaume pflaumen aprikose avocado granatapfel rhabarber physalis tomate tomaten cherrytomaten gurke gurken paprika zucchini aubergine karotte karotten möhre möhren kartoffel kartoffeln süßkartoffel zwiebel zwiebeln frühlingszwiebel knoblauch ingwer lauch porree sellerie brokkoli blumenkohl kohl rotkohl weißkohl spitzkohl rosenkohl grünkohl kohlrabi chinakohl spinat salat kopfsalat eisbergsalat feldsalat rucola champignons champignon pilze radieschen rote_bete kürbis spargel fenchel pastinake grüne_bohnen kräuter petersilie schnittlauch basilikum koriander dill minze rosmarin thymian",
+  brot: "brot brötchen semmel semmeln toast toastbrot baguette ciabatta croissant croissants brezel brezeln laugenbrezel laugenstange knäckebrot zwieback wraps tortilla tortillas fladenbrot kuchen hefezopf aufbackbrötchen buns burgerbrötchen bagel",
+  kuehl: "milch frischmilch buttermilch sahne schlagsahne saure_sahne schmand crème_fraîche creme_fraiche kaffeesahne joghurt jogurt naturjoghurt quark magerquark skyr kefir butter margarine käse gouda emmentaler mozzarella parmesan feta frischkäse hüttenkäse mascarpone ricotta halloumi camembert brie reibekäse eier ei wurst aufschnitt salami schinken kochschinken mortadella leberwurst würstchen wiener leberkäse tofu hummus pudding tortellini gnocchi blätterteig pizzateig teig kartoffelsalat nudelsalat schokomilch milchreis",
+  fleisch: "fleisch hackfleisch hack rinderhack hähnchen hähnchenbrust hühnchen huhn hühnerbrust pute putenbrust schnitzel steak rind rindfleisch schwein schweinefleisch kotelett bratwurst currywurst speck bacon gyros gulasch lachs fisch garnelen shrimps forelle kabeljau hering filet lamm ente frikadellen",
+  vorrat: "nudeln pasta spaghetti penne fusilli lasagne reis basmati couscous bulgur quinoa linsen kichererbsen bohnen kidneybohnen mais mehl zucker salz pfeffer gewürz gewürze paprikapulver curry zimt oregano öl olivenöl rapsöl sonnenblumenöl essig balsamico senf ketchup mayo mayonnaise sojasauce sojasoße soße sauce brühe gemüsebrühe tomatenmark tomatensoße tomatensauce passierte dosentomaten konserve konserven pesto honig marmelade konfitüre nutella aufstrich brotaufstrich erdnussbutter müsli haferflocken cornflakes granola kaffee kaffeebohnen kaffeepads kapseln tee kakao backpulver hefe vanillezucker puderzucker speisestärke nüsse mandeln walnüsse haselnüsse rosinen datteln oliven kokosmilch thunfisch sardinen knödel kartoffelpüree suppe ramen dressing gewürzgurken paniermehl semmelbrösel grieß polenta apfelmus sirup",
+  suess: "schokolade schoko kekse keks butterkekse chips tortillachips tortilla_chips flips erdnussflips salzstangen gummibärchen gummibären fruchtgummi bonbons kaugummi süßigkeiten popcorn cracker riegel müsliriegel studentenfutter waffeln lebkuchen plätzchen pralinen snacks nachos",
+  tk: "tiefkühl tk pizza tiefkühlpizza eis eiscreme speiseeis pommes kroketten rahmspinat fischstäbchen erbsen nuggets eiswürfel tk-gemüse",
+  getraenke: "getränke wasser mineralwasser sprudel saft apfelsaft orangensaft schorle apfelschorle cola limo limonade fanta sprite eistee bier wein rotwein weißwein rosé sekt prosecco tonic gin wodka rum whisky likör smoothie kombucha radler mate club-mate energy",
+  drogerie: "drogerie zahnpasta zahncreme zahnbürste zahnseide mundspülung shampoo spülung duschgel seife flüssigseife handseife deo deodorant rasierer rasierschaum rasierklingen creme bodylotion lotion sonnencreme handcreme gesichtscreme tampons binden slipeinlagen wattepads wattestäbchen abschminktücher pflaster taschentücher tempo haargummis haarspray haargel kondome nagellack make-up mascara windeln feuchttücher babyöl körperöl ibuprofen paracetamol tabletten vitamine kontaktlinsen lippenpflege labello parfum",
+  haushalt: "haushalt klopapier toilettenpapier küchenrolle küchenpapier servietten spülmittel spüli geschirrspültabs spülmaschinentabs tabs klarspüler spülmaschinensalz regeneriersalz waschmittel weichspüler fleckentferner putzmittel reiniger allzweckreiniger glasreiniger wc-reiniger badreiniger entkalker essigreiniger scheuermilch schwamm schwämme spülschwamm lappen putzlappen müllbeutel müllsäcke mülltüten gefrierbeutel frischhaltefolie alufolie backpapier batterien glühbirne kerzen teelichter streichhölzer feuerzeug",
+  tier: "tierfutter katzenfutter hundefutter katzenstreu leckerli nassfutter trockenfutter",
+};
+
+// Normalisieren für Vergleiche: klein, Umlaute ausgeschrieben, Akzente weg.
+function norm(s) {
+  return String(s).normalize("NFC").toLowerCase()
+    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+    .normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+}
+// "saure_sahne" steht für den Mehrwort-Begriff "saure sahne".
+const KW_LIST = Object.entries(KEYWORDS).flatMap(([cat, words]) =>
+  words.split(/\s+/).filter(Boolean).map(w => ({k: norm(w.replace(/_/g, " ")), cat})));
+function guessCat(name) {
+  const n = norm(name);
+  const words = n.split(/[^a-z0-9-]+/).filter(Boolean);
+  let best = null;
+  for (const {k, cat} of KW_LIST) {
+    if (best && k.length <= best.k.length) continue;
+    let hit;
+    if (k.includes(" ") || k.length >= 5) hit = n.includes(k);
+    else if (k.length <= 2) hit = words.includes(k);                     // "ei", "tk": nur als ganzes Wort
+    else hit = words.some(w => w === k || w.endsWith(k));                // Wortende: "Olivenöl", "Vollkornbrot"
+    if (hit) best = {k, cat};
+  }
+  return best ? best.cat : "sonst";
+}
+function catFor(name) {
+  const h = history.get(histKey(name));
+  return (h && CAT[h.cat]) ? h.cat : guessCat(name);
+}
+
+// "2x Milch", "500 g Hack", "Eier 10 Stk" → Menge + Name
+const UNIT = "x|×|stk\\.?|stück|g|gr|kg|ml|l|ltr|liter|pck\\.?|pack|packung(?:en)?|pkg\\.?|dosen?|flaschen?|becher|bund|glas|gläser|tüten?|rollen?|beutel|tafeln?|er";
+const RX_LEAD = new RegExp(`^(\\d+(?:[.,]\\d+)?)\\s*(${UNIT})?\\.?\\s+(.+)$`, "i");
+const RX_TRAIL = new RegExp(`^(.+?)\\s+(\\d+(?:[.,]\\d+)?)\\s*(${UNIT})?\\.?$`, "i");
+const RX_TRAIL_X = /^(.+?)\s+[x×]\s*(\d+)$/i;
+function fmtQty(num, unit) {
+  if (!unit || /^[x×]$/i.test(unit)) return num + "×";
+  if (/^er$/i.test(unit)) return num + "er";
+  return num + " " + unit;
+}
+function parseEntry(text) {
+  const t = text.replace(/\s+/g, " ").trim();
+  let m;
+  if ((m = t.match(RX_LEAD))) return {name: m[3], qty: fmtQty(m[1], m[2])};
+  if ((m = t.match(RX_TRAIL_X))) return {name: m[1], qty: m[2] + "×"};
+  if ((m = t.match(RX_TRAIL))) return {name: m[1], qty: fmtQty(m[2], m[3])};
+  return {name: t, qty: ""};
+}
+const clip = (s, n) => String(s || "").trim().slice(0, n);
+
+// ---------- Kleinkram ----------
+const $ = s => document.querySelector(s);
+const ls = {
+  get(k) { try { return localStorage.getItem("einkauf." + k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem("einkauf." + k) : localStorage.setItem("einkauf." + k, v); } catch {} },
+};
+function histKey(name) { return "h_" + encodeURIComponent(norm(name)).slice(0, 400); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const collator = new Intl.Collator("de", {sensitivity: "base", numeric: true});
+const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const ICON_MORE = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>';
+
+let toastTimer = 0;
+function toast(text, actionLabel, action, ms = 4500) {
+  const t = $("#toast");
+  $("#toastText").textContent = text;
+  const b = $("#toastAction");
+  b.hidden = !actionLabel;
+  b.textContent = actionLabel || "";
+  b.onclick = () => { t.hidden = true; action && action(); };
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+let lastErrToast = 0;
+function writeFailed(err) {
+  console.error(err);
+  if (Date.now() - lastErrToast < 20000) return;
+  lastErrToast = Date.now();
+  const code = err && err.code ? err.code : String(err);
+  toast(code === "permission-denied"
+    ? "Speichern abgelehnt – Firestore-Regeln prüfen (ANLEITUNG.md, Schritt 4)."
+    : "Speichern fehlgeschlagen: " + code, null, null, 8000);
+}
+
+// ---------- Zustand ----------
+const cfg = (typeof firebaseConfig !== "undefined" && firebaseConfig && firebaseConfig.projectId && firebaseConfig.apiKey) ? firebaseConfig : null;
+let items = new Map();     // id → Eintrag
+let history = new Map();   // histKey → {name, cat, count, last}
+let store = null;
+let myName = ls.get("name") || "";
+let syncState = {kind: "connecting", detail: ""};
+const sticky = new Map();  // id → {done, until}: abgehakte Einträge kurz stehen lassen, damit man den Haken sieht
+
+// ---------- Speicher: lokal (ohne Firebase) ----------
+function localStore() {
+  const load = k => { try { return JSON.parse(ls.get(k) || "{}"); } catch { return {}; } };
+  const it = load("local.items"), hi = load("local.history");
+  const save = () => { ls.set("local.items", JSON.stringify(it)); ls.set("local.history", JSON.stringify(hi)); emit(); };
+  const emit = () => { items = new Map(Object.entries(it).map(([id, v]) => [id, {id, ...v}])); history = new Map(Object.entries(hi)); render(); };
+  setTimeout(() => { syncState = {kind: "local"}; emit(); }, 0);
+  return {
+    newId: () => "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    set(id, data) { it[id] = data; save(); },
+    update(id, patch) { if (it[id]) { Object.assign(it[id], patch); save(); } },
+    remove(ids) { for (const id of ids) delete it[id]; save(); },
+    remember(name, cat, bump) {
+      const k = histKey(name), h = hi[k] || {name, cat, count: 0, last: 0};
+      hi[k] = {name, cat, count: h.count + (bump ? 1 : 0), last: bump ? Date.now() : h.last}; save();
+    },
+    forget(k) { delete hi[k]; save(); },
+  };
+}
+
+// ---------- Speicher: Firebase Firestore (Sync zwischen Geräten) ----------
+async function firestoreStore(listId) {
+  const fb = await import("./firebase.js");
+  const app = fb.initializeApp(cfg);
+  let db;
+  try {
+    db = fb.initializeFirestore(app, {localCache: fb.persistentLocalCache({tabManager: fb.persistentMultipleTabManager()})});
+  } catch (e) {
+    console.warn("Offline-Speicher nicht verfügbar", e);
+    db = fb.initializeFirestore(app, {});
+  }
+  if (cfg.emulator) { const [h, p] = String(cfg.emulator).split(":"); fb.connectFirestoreEmulator(db, h, Number(p)); }
+  const itemsCol = fb.collection(db, "lists", listId, "items");
+  const histCol = fb.collection(db, "lists", listId, "history");
+  let cleaned = false;
+  let api = null;
+
+  const onErr = err => { console.error(err); syncState = {kind: "error", detail: err.code || String(err)}; renderStatus(); };
+  fb.onSnapshot(itemsCol, {includeMetadataChanges: true}, snap => {
+    items = new Map(snap.docs.map(d => [d.id, {id: d.id, ...d.data()}]));
+    const m = snap.metadata;
+    syncState = m.fromCache ? {kind: navigator.onLine ? "connecting" : "offline"} : m.hasPendingWrites ? {kind: "pending"} : {kind: "synced"};
+    render();
+    // Aufräumen: Abgehaktes, das älter als 24 Std ist, verschwindet (bleibt in den Vorschlägen).
+    if (!m.fromCache && !cleaned) {
+      cleaned = true;
+      const old = [...items.values()].filter(i => i.done && i.doneAt && i.doneAt < Date.now() - 864e5).map(i => i.id);
+      if (old.length && api) api.remove(old);
+    }
+  }, onErr);
+  fb.onSnapshot(histCol, snap => {
+    history = new Map(snap.docs.map(d => [d.id, d.data()]));
+    renderSuggestions();
+  }, err => console.error(err));
+
+  // Nach längerer Zeit im Hintergrund die Verbindung frisch aufbauen (iOS friert sie sonst gern ein).
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 60000) fb.disableNetwork(db).then(() => fb.enableNetwork(db)).catch(() => {});
+  });
+  const refresh = () => { if (syncState.kind === "offline" || syncState.kind === "connecting") { syncState.kind = navigator.onLine ? "connecting" : "offline"; renderStatus(); } };
+  addEventListener("online", refresh); addEventListener("offline", refresh);
+
+  api = {
+    newId: () => fb.doc(itemsCol).id,
+    set: (id, data) => { fb.setDoc(fb.doc(itemsCol, id), data).catch(writeFailed); },
+    update: (id, patch) => { fb.updateDoc(fb.doc(itemsCol, id), patch).catch(writeFailed); },
+    remove: ids => {
+      for (let i = 0; i < ids.length; i += 400) {
+        const b = fb.writeBatch(db);
+        ids.slice(i, i + 400).forEach(id => b.delete(fb.doc(itemsCol, id)));
+        b.commit().catch(writeFailed);
+      }
+    },
+    remember: (name, cat, bump) => {
+      const data = {name, cat};
+      if (bump) { data.count = fb.increment(1); data.last = Date.now(); }
+      fb.setDoc(fb.doc(histCol, histKey(name)), data, {merge: true}).catch(writeFailed);
+    },
+    forget: k => { fb.deleteDoc(fb.doc(histCol, k)).catch(writeFailed); },
+  };
+  return api;
+}
+
+// ---------- Aktionen ----------
+function openItems() { return [...items.values()].filter(i => !i.done); }
+
+function addEntry(text, catOverride) {
+  const {name: rawName, qty} = parseEntry(text);
+  const name = clip(rawName, 120);
+  if (!name) return;
+  const key = norm(name);
+  const same = [...items.values()].filter(i => norm(i.name) === key);
+  const existing = same.find(i => !i.done) || same[0];
+  const cat = catOverride || (existing && existing.cat) || catFor(name);
+  if (existing && !existing.done) {
+    if (qty && qty !== existing.qty) { store.update(existing.id, {qty: clip(qty, 30), updatedAt: Date.now()}); toast(`„${existing.name}“: Menge auf ${qty} geändert`); }
+    else toast(`„${existing.name}“ steht schon drauf`);
+    flash(existing.id);
+    return;
+  }
+  if (existing && existing.done) {
+    // Schon im Wagen von vorhin → wieder auf die Liste
+    store.update(existing.id, {done: false, doneAt: null, qty: qty ? clip(qty, 30) : (existing.qty || ""), cat, createdBy: clip(myName, 40), updatedAt: Date.now()});
+    store.remember(name, cat, true);
+    flash(existing.id);
+    return;
+  }
+  const now = Date.now();
+  const id = store.newId();
+  store.set(id, {name, qty: clip(qty, 30), note: "", cat, done: false, doneAt: null, createdAt: now, createdBy: clip(myName, 40), updatedAt: now});
+  store.remember(name, cat, true);
+  flash(id);
+}
+
+function toggle(id) {
+  const it = items.get(id);
+  if (!it) return;
+  const done = !it.done;
+  sticky.set(id, {done: it.done, until: Date.now() + 650});
+  setTimeout(render, 700);
+  store.update(id, {done, doneAt: done ? Date.now() : null, updatedAt: Date.now()});
+}
+
+function removeWithUndo(list, message) {
+  const backup = list.map(i => ({...i}));
+  store.remove(list.map(i => i.id));
+  toast(message, "Rückgängig", () => {
+    for (const {id, ...data} of backup) store.set(id, data);
+  });
+}
+
+let flashId = null;
+function flash(id) {
+  flashId = id;
+  render();
+  requestAnimationFrame(() => {
+    const row = document.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (row) row.scrollIntoView({block: "nearest", behavior: "smooth"});
+  });
+  setTimeout(() => { if (flashId === id) { flashId = null; render(); } }, 1400);
+}
+
+// ---------- Darstellung ----------
+function renderStatus() {
+  const dot = $("#statusDot"), txt = $("#statusText");
+  const n = openItems().length;
+  const count = n === 0 ? "nichts offen" : n === 1 ? "1 offen" : n + " offen";
+  const map = {
+    local: ["", "Nur auf diesem Gerät"],
+    connecting: ["warn", "Verbinde …"],
+    offline: ["warn", "Offline – wird später übertragen"],
+    pending: ["warn", "Wird übertragen …"],
+    synced: ["ok", "Synchron"],
+    error: ["err", "Sync-Fehler – siehe Einstellungen"],
+  };
+  const [cls, label] = map[syncState.kind] || map.connecting;
+  dot.className = "dot " + cls;
+  txt.textContent = label + " · " + count;
+}
+
+function rowFor(it, isDone) {
+  const li = el("li", "item" + (isDone ? " done" : "") + (it.id === flashId ? " flash" : ""));
+  li.dataset.id = it.id;
+  const check = el("button", "check");
+  check.type = "button";
+  check.setAttribute("role", "checkbox");
+  check.setAttribute("aria-checked", String(isDone));
+  check.setAttribute("aria-label", (isDone ? "Wieder auf die Liste: " : "Abhaken: ") + it.name);
+  const ring = el("i"); ring.innerHTML = ICON_CHECK; check.append(ring);
+  const txt = el("div", "txt");
+  const name = el("div", "name");
+  name.append(el("span", "n", it.name));
+  if (it.qty) name.append(el("span", "qty", it.qty));
+  txt.append(name);
+  const sub = [];
+  if (it.note) sub.push(it.note);
+  if (it.createdBy && it.createdBy !== myName) sub.push("von " + it.createdBy);
+  if (sub.length) txt.append(el("div", "sub", sub.join(" · ")));
+  const more = el("button", "more");
+  more.type = "button";
+  more.setAttribute("aria-label", "Bearbeiten: " + it.name);
+  more.innerHTML = ICON_MORE;
+  li.append(check, txt, more);
+  return li;
+}
+
+function render() {
+  renderStatus();
+  const now = Date.now();
+  const open = [], done = [];
+  for (const it of items.values()) {
+    const s = sticky.get(it.id);
+    const shownDone = it.done;
+    const section = s && s.until > now ? s.done : it.done;
+    if (s && s.until <= now) sticky.delete(it.id);
+    (section ? done : open).push({it, shownDone});
+  }
+  const list = $("#list");
+  const frag = document.createDocumentFragment();
+
+  if (!open.length && !done.length) {
+    const e = el("div", "empty");
+    e.append(el("b", null, "Alles da."));
+    e.append(document.createTextNode(cfg ? "Tippe oben ein, was fehlt – es erscheint sofort auch auf dem anderen iPhone." : "Tippe oben ein, was fehlt."));
+    frag.append(e);
+  } else if (!open.length) {
+    const a = el("div", "allin");
+    a.innerHTML = ICON_CHECK;
+    a.append(el("span", null, "Alles erledigt. Gut gemacht!"));
+    frag.append(a);
+  }
+
+  const groups = new Map();
+  for (const o of open) {
+    const c = CAT[o.it.cat] ? o.it.cat : "sonst";
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(o);
+  }
+  for (const c of CATS) {
+    const g = groups.get(c.id);
+    if (!g) continue;
+    g.sort((a, b) => collator.compare(a.it.name, b.it.name));
+    const sec = el("section", "group");
+    const h = el("h2");
+    h.append(el("span", null, c.icon), el("span", null, c.label), el("span", "n", String(g.length)));
+    const ul = el("ul", "card");
+    for (const o of g) ul.append(rowFor(o.it, o.shownDone));
+    sec.append(h, ul);
+    frag.append(sec);
+  }
+
+  if (done.length) {
+    done.sort((a, b) => (b.it.doneAt || 0) - (a.it.doneAt || 0));
+    const sec = el("section", "group");
+    const h = el("h2");
+    h.append(el("span", null, "✓"), el("span", null, "Im Wagen"), el("span", "n", String(done.length)), el("span", "spacer"));
+    const clear = el("button", null, "Leeren");
+    clear.type = "button";
+    clear.id = "clearDone";
+    h.append(clear);
+    const ul = el("ul", "card");
+    for (const o of done) ul.append(rowFor(o.it, o.shownDone));
+    sec.append(h, ul);
+    frag.append(sec);
+  }
+  list.replaceChildren(frag);
+  renderSuggestions();
+}
+
+// Vorschläge: häufig gekaufte Artikel, die gerade nicht auf der Liste stehen
+function renderSuggestions() {
+  const input = $("#addInput");
+  const box = $("#sugg");
+  const focused = document.activeElement === input;
+  const q = norm(input.value);
+  const onList = new Set(openItems().map(i => norm(i.name)));
+  let cands = [...history.entries()].filter(([, h]) => h && h.name && !onList.has(norm(h.name)));
+  if (q) {
+    const {name} = parseEntry(input.value);
+    const qn = norm(name);
+    cands = cands.filter(([, h]) => { const n = norm(h.name); return n.includes(qn) && n !== qn; })
+      .sort(([, a], [, b]) => (norm(b.name).startsWith(qn) - norm(a.name).startsWith(qn)) || (b.count || 0) - (a.count || 0));
+  } else {
+    cands.sort(([, a], [, b]) => (b.count || 0) - (a.count || 0) || (b.last || 0) - (a.last || 0));
+  }
+  cands = cands.slice(0, q ? 6 : 10);
+  if (!focused || !cands.length) { box.hidden = true; return; }
+  $("#suggLabel").textContent = q ? "Vorschläge" : "Häufig gekauft";
+  const listEl = $("#suggList");
+  listEl.replaceChildren(...cands.map(([k, h]) => {
+    const b = el("button");
+    b.type = "button";
+    b.dataset.key = k;
+    b.append(el("span", "plus", "+"), document.createTextNode(h.name));
+    return b;
+  }));
+  box.hidden = false;
+}
+
+// ---------- Eingabezeile ----------
+const addInput = $("#addInput"), addCat = $("#addCat");
+let addCatManual = null;
+function fillCatSelect(sel) {
+  sel.replaceChildren(...CATS.map(c => { const o = el("option", null, c.icon + " " + c.label); o.value = c.id; return o; }));
+}
+fillCatSelect(addCat);
+fillCatSelect($("#editCat"));
+function updateAddMeta() {
+  const v = addInput.value.trim();
+  $("#addMeta").hidden = !v;
+  if (!v) { addCatManual = null; return; }
+  const {name, qty} = parseEntry(v);
+  const cat = addCatManual || catFor(name);
+  addCat.value = cat;
+  $("#addCatLabel").textContent = CAT[cat].icon + " " + CAT[cat].label;
+  $("#qtyHint").textContent = qty ? "Menge: " + qty : "";
+}
+addInput.addEventListener("input", () => { updateAddMeta(); renderSuggestions(); });
+addInput.addEventListener("focus", renderSuggestions);
+addInput.addEventListener("blur", () => setTimeout(renderSuggestions, 150));
+addCat.addEventListener("change", () => { addCatManual = addCat.value; updateAddMeta(); });
+$("#addForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!store || !addInput.value.trim()) return;
+  addEntry(addInput.value, addCatManual);
+  addInput.value = "";
+  updateAddMeta();
+  renderSuggestions();
+  addInput.focus();
+});
+// Tippen auf Vorschlag: Tastatur bleibt offen
+$("#suggList").addEventListener("mousedown", e => e.preventDefault());
+$("#suggList").addEventListener("click", e => {
+  const b = e.target.closest("button[data-key]");
+  if (!b || !store) return;
+  const h = history.get(b.dataset.key);
+  if (!h) return;
+  const {qty} = parseEntry(addInput.value);
+  addEntry(qty ? `${qty.replace("×", "x")} ${h.name}` : h.name, CAT[h.cat] ? h.cat : null);
+  addInput.value = "";
+  updateAddMeta();
+  addInput.focus();
+  renderSuggestions();
+});
+
+// ---------- Liste: Abhaken, Bearbeiten, Leeren ----------
+$("#list").addEventListener("click", e => {
+  if (e.target.closest("#clearDone")) {
+    const done = [...items.values()].filter(i => i.done);
+    if (done.length) removeWithUndo(done, done.length === 1 ? "1 Eintrag entfernt" : done.length + " Einträge entfernt");
+    return;
+  }
+  const row = e.target.closest(".item");
+  if (!row || !store) return;
+  if (e.target.closest(".more")) openEdit(row.dataset.id);
+  else toggle(row.dataset.id);
+});
+
+let editingId = null;
+const editDlg = $("#editDlg");
+function openEdit(id) {
+  const it = items.get(id);
+  if (!it) return;
+  editingId = id;
+  $("#editName").value = it.name;
+  $("#editQty").value = it.qty || "";
+  $("#editCat").value = CAT[it.cat] ? it.cat : "sonst";
+  $("#editNote").value = it.note || "";
+  editDlg.showModal();
+}
+$("#editCancel").addEventListener("click", () => editDlg.close());
+$("#editForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const it = items.get(editingId);
+  const name = clip($("#editName").value, 120);
+  if (!it || !name) { editDlg.close(); return; }
+  const patch = {name, qty: clip($("#editQty").value, 30), cat: $("#editCat").value, note: clip($("#editNote").value, 200), updatedAt: Date.now()};
+  store.update(it.id, patch);
+  if (patch.cat !== it.cat || patch.name !== it.name) store.remember(name, patch.cat, false); // Kategorie für nächstes Mal merken
+  editDlg.close();
+});
+$("#editDelete").addEventListener("click", () => {
+  const it = items.get(editingId);
+  editDlg.close();
+  if (it) removeWithUndo([it], `„${it.name}“ gelöscht`);
+});
+editDlg.addEventListener("click", e => { if (e.target === editDlg) editDlg.close(); });
+
+// ---------- Einstellungen ----------
+const setDlg = $("#settingsDlg");
+function renderHistoryList() {
+  const ul = $("#histList");
+  const entries = [...history.entries()].filter(([, h]) => h && h.name)
+    .sort(([, a], [, b]) => collator.compare(a.name, b.name));
+  if (!entries.length) { ul.replaceChildren(el("li", null, "Noch nichts gemerkt.")); return; }
+  ul.replaceChildren(...entries.map(([k, h]) => {
+    const li = el("li");
+    const s = el("span", null, h.name + " ");
+    s.append(el("small", null, (CAT[h.cat] || CAT.sonst).label));
+    const b = el("button", null, "×");
+    b.type = "button";
+    b.setAttribute("aria-label", "Vergessen: " + h.name);
+    b.onclick = () => { store.forget(k); history.delete(k); renderHistoryList(); };
+    li.append(s, b);
+    return li;
+  }));
+}
+$("#openSettings").addEventListener("click", () => {
+  $("#setName").value = myName;
+  const code = ls.get("code");
+  $("#setSync").hidden = !cfg;
+  $("#setLocal").hidden = !!cfg;
+  $("#setCode").textContent = code || "";
+  const info = [];
+  if (cfg) info.push("Firebase-Projekt: " + cfg.projectId);
+  if (syncState.kind === "error") info.push("Letzter Fehler: " + syncState.detail + (syncState.detail === "permission-denied" ? " – sind die Regeln aus firestore.rules veröffentlicht?" : ""));
+  $("#syncInfo").textContent = info.join(" · ");
+  renderHistoryList();
+  setDlg.showModal();
+});
+$("#setName").addEventListener("change", e => { myName = clip(e.target.value, 40); ls.set("name", myName || null); render(); });
+$("#settingsClose").addEventListener("click", () => {
+  myName = clip($("#setName").value, 40); ls.set("name", myName || null); render(); setDlg.close();
+});
+setDlg.addEventListener("click", e => { if (e.target === setDlg) setDlg.close(); });
+$("#shareCode").addEventListener("click", async () => {
+  const code = ls.get("code");
+  const url = location.origin + location.pathname;
+  const text = `Unsere gemeinsame Einkaufsliste:\n1. ${url} in Safari öffnen\n2. Teilen → „Zum Home-Bildschirm“\n3. App öffnen und diesen Listen-Code eingeben: ${code}`;
+  try {
+    if (navigator.share) await navigator.share({title: "Einkaufsliste", text});
+    else { await navigator.clipboard.writeText(text); toast("In die Zwischenablage kopiert"); }
+  } catch (e) { if (e && e.name !== "AbortError") toast("Teilen nicht möglich – Code bitte abschreiben"); }
+});
+$("#leaveList").addEventListener("click", () => {
+  if (!confirm("Diese Liste auf diesem Gerät verlassen? Die Einträge bleiben für die andere Person erhalten. Mit demselben Code kommst du jederzeit zurück.")) return;
+  ls.set("code", null);
+  location.reload();
+});
+
+// ---------- Einrichtung ----------
+const WORDS = "apfel birne kiwi mango tomate gurke zimt honig keks brezel waffel kakao minze olive feige dattel melone limette paprika zwiebel sonne wolke stern mond regen nebel wiese welle insel hafen fuchs igel biber eule otter dachs robbe pinguin koala möwe".split(" ");
+function randomCode() {
+  const r = crypto.getRandomValues(new Uint32Array(4));
+  return `${WORDS[r[0] % WORDS.length]}-${WORDS[r[1] % WORDS.length]}-${WORDS[r[2] % WORDS.length]}-${100 + (r[3] % 900)}`;
+}
+const codeKey = code => norm(code).replace(/[^a-z0-9]/g, "");
+async function listIdFor(code) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("einkaufsliste-v1:" + codeKey(code)));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+$("#suggestCode").addEventListener("click", () => { $("#setupCode").value = randomCode(); });
+$("#setupForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = $("#setupCode").value.trim();
+  const err = $("#setupErr");
+  if (codeKey(code).length < 8) { err.textContent = "Der Code ist zu kurz – mindestens 8 Buchstaben/Ziffern, damit niemand ihn erraten kann."; err.hidden = false; return; }
+  err.hidden = true;
+  myName = clip($("#setupName").value, 40);
+  ls.set("name", myName || null);
+  ls.set("code", code);
+  await start();
+});
+
+// ---------- Start ----------
+async function start() {
+  if (!cfg) {
+    store = localStore();
+    showMain();
+    return;
+  }
+  const code = ls.get("code");
+  if (!code) {
+    $("#setup").hidden = false; $("#main").hidden = true;
+    $("#setupName").value = myName;
+    return;
+  }
+  showMain();
+  try {
+    store = await firestoreStore(await listIdFor(code));
+  } catch (e) {
+    console.error(e);
+    syncState = {kind: "error", detail: e && e.message ? e.message : String(e)};
+    renderStatus();
+  }
+}
+function showMain() {
+  $("#setup").hidden = true; $("#main").hidden = false;
+  $("#banner").replaceChildren();
+  if (!cfg) {
+    const b = el("div", "banner", "Sync ist noch nicht eingerichtet – diese Liste liegt nur auf diesem Gerät. ");
+    const more = el("button", null, "Mehr");
+    more.type = "button";
+    more.onclick = () => $("#openSettings").click();
+    b.append(more);
+    $("#banner").append(b);
+  }
+  render();
+}
+start();
+
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

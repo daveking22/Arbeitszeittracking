@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Regeln für die Einkaufsliste. In der Firebase-Konsole unter
+// Firestore Database → Regeln komplett einfügen und "Veröffentlichen".
+//
+// Jede Liste liegt unter lists/<ID>. Die ID ist ein SHA-256-Wert aus eurem
+// Listen-Code. Listen lassen sich nicht auflisten – wer den Code nicht kennt,
+// findet eure Liste nicht.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function validList(listId) {
+      return listId.matches('^[0-9a-f]{64}$');
+    }
+    function isStr(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function isNum(v) {
+      return v is int || v is float;
+    }
+    function validItem(d) {
+      return d.keys().hasOnly(['name', 'qty', 'note', 'cat', 'done', 'doneAt', 'createdAt', 'createdBy', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 120
+        && (!('qty' in d) || isStr(d.qty, 30))
+        && (!('note' in d) || isStr(d.note, 200))
+        && (!('cat' in d) || isStr(d.cat, 20))
+        && (!('done' in d) || d.done is bool)
+        && (!('doneAt' in d) || d.doneAt == null || isNum(d.doneAt))
+        && (!('createdAt' in d) || isNum(d.createdAt))
+        && (!('createdBy' in d) || isStr(d.createdBy, 40))
+        && (!('updatedAt' in d) || isNum(d.updatedAt));
+    }
+    function validHistory(d) {
+      return d.keys().hasOnly(['name', 'cat', 'count', 'last'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 120
+        && (!('cat' in d) || isStr(d.cat, 20))
+        && (!('count' in d) || isNum(d.count))
+        && (!('last' in d) || isNum(d.last));
+    }
+
+    // Einträge der Liste
+    match /lists/{listId}/items/{itemId} {
+      allow read, delete: if validList(listId);
+      allow create, update: if validList(listId) && validItem(request.resource.data);
+    }
+
+    // Gemerkte Artikel für Vorschläge und Kategorien
+    match /lists/{listId}/history/{key} {
+      allow read, delete: if validList(listId);
+      allow create, update: if validList(listId) && validHistory(request.resource.data);
+    }
+  }
+}
