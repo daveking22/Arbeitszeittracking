@@ -83,6 +83,11 @@ button.link{border:none;background:none;padding:4px 0;min-height:0;color:var(--a
 .days .d{font-weight:600}
 .days .t{color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .empty{color:var(--muted);font-size:14px}
+.plan{list-style:none;margin:0 0 4px;padding:0;display:flex;flex-direction:column}
+.plan li{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.plan li:last-child{border-bottom:none}
+.plan .now{font-size:12px;color:var(--accent);font-weight:600;margin-left:6px}
+.plan button{min-height:36px;padding:4px 10px;font-weight:500;font-size:14px}
 details summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between}
 details summary::-webkit-details-marker{display:none}
 details summary::after{content:"+";color:var(--muted);font-family:var(--mono)}
@@ -143,6 +148,20 @@ details[open] summary::after{content:"–"}
   </section>
 
   <section class="card">
+    <h2>Soll-Wochenstunden</h2>
+    <ul class="plan" id="planList"></ul>
+    <form id="planForm" class="stack" autocomplete="off">
+      <div class="grid2">
+        <label>Gilt ab Woche von<input type="date" id="pFrom" required></label>
+        <label>Std pro Woche<input type="number" id="pHours" inputmode="decimal" step="0.25" min="0" max="60" value="18" required></label>
+      </div>
+      <button type="submit">Wochenstunden ändern</button>
+      <p class="hint">Das neue Soll gilt ab dem Montag der gewählten Woche, bis du es wieder änderst. Frühere Wochen behalten ihr altes Soll, deine Überstunden bleiben also richtig. Für eine einzelne Woche trägst du zwei Änderungen ein: eine für diese Woche und eine für die Woche danach.</p>
+      <div class="toast" id="toast3" role="status"></div>
+    </form>
+  </section>
+
+  <section class="card">
     <h2>Wochen</h2>
     <div id="weeks"><p class="empty">Noch keine Einträge. Trag oben deinen ersten Arbeitstag ein.</p></div>
   </section>
@@ -152,12 +171,11 @@ details[open] summary::after{content:"–"}
       <summary>Einstellungen &amp; Sicherung</summary>
       <div class="stack">
         <div class="grid2">
-          <label>Soll pro Woche (Std)<input type="number" id="sWeekly" inputmode="decimal" step="0.25" min="0" value="18"></label>
           <label>Übertrag (Std, ± )<input type="number" id="sCarry" inputmode="decimal" step="0.25" value="0"></label>
+          <label>Konto zählt ab<input type="date" id="sStart"></label>
         </div>
-        <label>Konto zählt ab Woche von<input type="date" id="sStart"></label>
         <p class="hint">Deine Daten liegen nur auf diesem iPhone. Wenn du die App vom Home-Bildschirm löschst, sind sie weg – kopier dir ab und zu eine Sicherung in die Notizen.</p>
-        <p class="hint">Jede Woche ab diesem Datum zählt mit 18 Std Soll – auch Wochen ohne Eintrag. Urlaub oder Krankheit trägst du daher als „Urlaub / Krank“ ein. Leer lassen = ab deinem ersten Eintrag.</p>
+        <p class="hint">Jede Woche ab diesem Datum zählt mit dem Soll, das für sie gilt – auch Wochen ohne Eintrag. Urlaub oder Krankheit trägst du daher als „Urlaub / Krank“ ein. Leer lassen = ab deinem ersten Eintrag.</p>
         <button type="button" id="sSave">Einstellungen speichern</button>
         <hr style="border:none;border-top:1px solid var(--line);width:100%;margin:4px 0">
         <button type="button" id="csvBtn" hidden>Als CSV teilen / sichern</button>
@@ -173,7 +191,7 @@ details[open] summary::after{content:"–"}
 <script>
 (() => {
 const $ = id => document.getElementById(id);
-const S = { entries:{}, settings:{weekly:1080, carry:0, startDate:""}, type:"work" };
+const S = { entries:{}, settings:{plan:[{from:"2000-01-03",min:1080}], carry:0, startDate:""}, type:"work" };
 let store = null;
 
 /* ---------- time helpers ---------- */
@@ -211,7 +229,7 @@ function setStatus(kind, text){
 function connect(){
   let data = {};
   try { data = JSON.parse(localStorage.getItem(LS)||"{}"); } catch {}
-  S.entries = data.entries||{}; S.settings = Object.assign(S.settings, data.settings||{});
+  S.entries = data.entries||{}; S.settings = normSettings(Object.assign({}, S.settings, data.settings||{}));
   const persist = () => {
     try { localStorage.setItem(LS, JSON.stringify({entries:S.entries, settings:S.settings})); }
     catch { setStatus("warn","Speichern auf dem Gerät fehlgeschlagen"); throw new Error("save"); }
@@ -223,33 +241,72 @@ function connect(){
   render(); fillSettings(); loadDate($("fDate").value);
 }
 
+/* ---------- Soll-Plan: Wochenstunden mit Gültigkeit ab einer Woche ---------- */
+function normSettings(s){
+  let plan = Array.isArray(s.plan) ? s.plan.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.from)).map(x => ({from:monday(x.from), min:Math.max(0,Math.round(Number(x.min)||0))})) : [];
+  if(!plan.length) plan = [{from:"2000-01-03", min: s.weekly!=null ? Math.round(Number(s.weekly)||0) : 1080}];
+  plan.sort((a,b)=>a.from<b.from?-1:1);
+  plan[0].from = "2000-01-03";
+  return { plan, carry:Number(s.carry)||0, startDate:String(s.startDate||"") };
+}
+function sollFor(w){
+  const plan = S.settings.plan; let m = plan[0].min;
+  for(const x of plan){ if(x.from <= w) m = x.min; else break; }
+  return m;
+}
+
 /* ---------- calculation ---------- */
 function compute(){
   const dates = Object.keys(S.entries).sort();
   const nowW = monday(today());
   const startW = S.settings.startDate ? monday(S.settings.startDate) : (dates[0] ? monday(dates[0]) : nowW);
-  const soll = Number(S.settings.weekly)||0;
   const byWeek = {};
   dates.forEach(d => { const w = monday(d); (byWeek[w] = byWeek[w]||[]).push(S.entries[d]); });
   const ist = w => (byWeek[w]||[]).reduce((a,e)=>a+worked(e),0);
   let bal = Number(S.settings.carry)||0;
-  for(let w = startW; w < nowW; w = addDays(w,7)) bal += ist(w) - soll;
+  for(let w = startW; w < nowW; w = addDays(w,7)) bal += ist(w) - sollFor(w);
   const lastEntryW = dates.length ? monday(dates[dates.length-1]) : nowW;
   const topW = lastEntryW > nowW ? lastEntryW : nowW;
   const firstW = dates.length && monday(dates[0]) < startW ? monday(dates[0]) : startW;
   const weeks = [];
   for(let w = topW; w >= firstW; w = addDays(w,-7)) weeks.push(w);
-  return { bal, nowW, startW, soll, byWeek, ist, weeks };
+  return { bal, nowW, startW, soll: sollFor(nowW), byWeek, ist, weeks };
 }
 
 /* ---------- render ---------- */
+function renderPlan(){
+  const ul = $("planList"); ul.innerHTML = "";
+  const nowW = monday(today()); const plan = S.settings.plan;
+  let cur = 0; plan.forEach((x,i) => { if(x.from <= nowW) cur = i; });
+  plan.slice().reverse().forEach((x) => {
+    const i = plan.indexOf(x);
+    const li = document.createElement("li");
+    const l = document.createElement("span");
+    l.textContent = i === 0 ? "Von Anfang an" : "Ab KW " + kw(x.from) + " · " + short(x.from) + x.from.slice(2,4);
+    if(i === cur){ const n = document.createElement("span"); n.className="now"; n.textContent="gilt jetzt"; l.append(n); }
+    const v = document.createElement("span"); v.className="num"; v.textContent = fmt(x.min) + " h";
+    const del = document.createElement("button"); del.type="button"; del.textContent="Entfernen";
+    del.setAttribute("aria-label","Soll ab "+short(x.from)+" entfernen");
+    if(plan.length === 1) del.disabled = true;
+    let armed = false;
+    del.addEventListener("click", async () => {
+      if(!armed){ armed = true; del.textContent = "Sicher?"; setTimeout(()=>{armed=false; del.textContent="Entfernen";},3000); return; }
+      S.settings.plan.splice(S.settings.plan.indexOf(x),1);
+      S.settings.plan[0].from = "2000-01-03"; // ältester Eintrag gilt rückwirkend
+      render();
+      try { await store.saveSettings(S.settings); toast("toast3","Änderung entfernt."); } catch { toast("toast3","Speichern fehlgeschlagen.",true); }
+    });
+    li.append(l,v,del); ul.append(li);
+  });
+}
 function render(){
+  renderPlan();
   const c = compute();
   const b = $("balance"); b.textContent = fmt(c.bal, true);
   b.className = "big num " + (c.bal > 0 ? "plus" : c.bal < 0 ? "minus" : "");
   const curIst = c.ist(c.nowW);
   const proj = c.bal + curIst - c.soll;
-  $("balanceSub").textContent = "Stand nach abgeschlossenen Wochen · Soll " + fmt(c.soll) + " h pro Woche";
+  $("balanceSub").textContent = "Stand nach abgeschlossenen Wochen · aktuelles Soll " + fmt(c.soll) + " h pro Woche";
   $("kwNow").textContent = "KW " + kw(c.nowW);
   $("weekNowVal").textContent = fmt(curIst) + " / " + fmt(c.soll) + " h";
   $("weekBar").style.width = Math.min(100, c.soll ? curIst/c.soll*100 : 0) + "%";
@@ -265,7 +322,7 @@ function render(){
   c.weeks.forEach(w => {
     const list = (c.byWeek[w]||[]).slice().sort((a,b)=>a.date<b.date?1:-1);
     const counted = w >= c.startW;
-    const istW = c.ist(w), diff = istW - c.soll;
+    const sw = sollFor(w), istW = c.ist(w), diff = istW - sw;
     const div = document.createElement("div"); div.className = "week";
     const head = document.createElement("div"); head.className = "week-head";
     const l = document.createElement("div");
@@ -274,9 +331,9 @@ function render(){
     l.append(k,r);
     const pill = document.createElement("span"); pill.className = "pill num";
     if(!counted){ pill.textContent = fmt(istW) + " h · zählt nicht"; }
-    else if(w === c.nowW){ pill.textContent = fmt(istW) + " h · läuft"; }
-    else if(w > c.nowW){ pill.textContent = fmt(istW) + " h · geplant"; }
-    else { pill.textContent = fmt(istW) + " h · " + fmt(diff, true); pill.classList.add(diff>0?"plus":diff<0?"minus":"x"); }
+    else if(w === c.nowW){ pill.textContent = fmt(istW) + " / " + fmt(sw) + " h · läuft"; }
+    else if(w > c.nowW){ pill.textContent = fmt(istW) + " / " + fmt(sw) + " h · geplant"; }
+    else { pill.textContent = fmt(istW) + " / " + fmt(sw) + " h · " + fmt(diff, true); pill.classList.add(diff>0?"plus":diff<0?"minus":"x"); }
     head.append(l,pill); div.append(head);
     if(list.length){
       const ul = document.createElement("ul"); ul.className = "days";
@@ -292,7 +349,7 @@ function render(){
       });
       div.append(ul);
     } else if(counted && w < c.nowW){
-      const p = document.createElement("p"); p.className="empty"; p.style.margin="6px 0 0"; p.textContent = "Keine Einträge – zählt mit −" + fmt(c.soll) + " h"; div.append(p);
+      const p = document.createElement("p"); p.className="empty"; p.style.margin="6px 0 0"; p.textContent = "Keine Einträge – zählt mit −" + fmt(sw) + " h"; div.append(p);
     }
     box.append(div);
   });
@@ -362,17 +419,27 @@ $("delBtn").addEventListener("click", async () => {
 });
 
 /* ---------- settings & backup ---------- */
+$("pFrom").value = monday(today());
+$("planForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const from = $("pFrom").value; const h = parseFloat(String($("pHours").value).replace(",","."));
+  if(!from || !(h >= 0)){ toast("toast3","Bitte Datum und Stunden angeben.",true); return; }
+  const w = monday(from), min = Math.round(h*60);
+  const plan = S.settings.plan.filter(x => x.from !== w);
+  plan.push({from:w, min}); plan.sort((a,b)=>a.from<b.from?-1:1);
+  S.settings.plan = plan; render();
+  try { await store.saveSettings(S.settings); toast("toast3","Ab KW " + kw(w) + " gelten " + fmt(min) + " h pro Woche."); } catch { toast("toast3","Speichern fehlgeschlagen.",true); }
+});
 function fillSettings(){
-  $("sWeekly").value = (S.settings.weekly||0)/60;
   $("sCarry").value = Math.round((S.settings.carry||0)/60*100)/100;
   $("sStart").value = S.settings.startDate||"";
 }
 $("sSave").addEventListener("click", async () => {
-  S.settings = { weekly:Math.round((parseFloat($("sWeekly").value)||0)*60), carry:Math.round((parseFloat($("sCarry").value)||0)*60), startDate:$("sStart").value||"" };
+  S.settings = { plan:S.settings.plan, carry:Math.round((parseFloat($("sCarry").value)||0)*60), startDate:$("sStart").value||"" };
   render();
   try { await store.saveSettings(S.settings); toast("toast2","Einstellungen gespeichert."); } catch { toast("toast2","Speichern fehlgeschlagen.",true); }
 });
-const backup = () => JSON.stringify({app:"stundenkonto",v:1,settings:S.settings,entries:Object.values(S.entries)});
+const backup = () => JSON.stringify({app:"stundenkonto",v:2,settings:S.settings,entries:Object.values(S.entries)});
 $("copyBtn").addEventListener("click", () => {
   const txt = backup();
   const fallback = () => { $("importTxt").value = txt; $("importTxt").select(); toast("toast2","Sicherung ins Feld unten gestellt – markieren und kopieren."); };
@@ -386,7 +453,7 @@ $("importBtn").addEventListener("click", async () => {
     for(const e of list){ const clean = {date:e.date,type:e.type==="off"?"off":"work",note:String(e.note||"").slice(0,120)};
       if(clean.type==="work"){ clean.start=String(e.start||"00:00").slice(0,5); clean.end=String(e.end||"00:00").slice(0,5); clean.pause=Number(e.pause)||0; } else clean.credit=Number(e.credit)||0;
       S.entries[clean.date]=clean; await store.saveEntry(clean); }
-    if(data.settings){ S.settings = {weekly:Number(data.settings.weekly)||1080,carry:Number(data.settings.carry)||0,startDate:String(data.settings.startDate||"")}; await store.saveSettings(S.settings); fillSettings(); }
+    if(data.settings){ S.settings = normSettings(data.settings); await store.saveSettings(S.settings); fillSettings(); }
     render(); $("importTxt").value=""; toast("toast2", list.length + " Einträge importiert.");
   } catch { toast("toast2","Import teilweise fehlgeschlagen.",true); }
 });
